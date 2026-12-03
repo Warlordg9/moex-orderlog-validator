@@ -1,7 +1,5 @@
 #include "olv/order_book.hpp"
 
-#include <algorithm>
-
 namespace olv {
 
 bool OrderBook::crossed() const {
@@ -12,28 +10,53 @@ bool OrderBook::crossed() const {
 
 RuleResult OrderBook::apply_rules(const Event& e) {
     if (e.volume <= 0) return {Outcome::Reject, kInvalidVolume};
+    if (e.order_no <= 0 || e.price_ticks < 0 ||
+        (e.side != Side::Buy && e.side != Side::Sell) ||
+        (e.action != Action::Add && e.action != Action::Cancel && e.action != Action::Fill)) {
+        return {Outcome::Reject, kInvalidOrderFields};
+    }
 
     if (e.action == Action::Add) {
-        if (orders_.contains(e.order_no)) return {Outcome::Reject, kDuplicateOrder};
-        orders_.emplace(e.order_no, LiveOrder{e.side, e.price_ticks, e.volume});
-        levels(e.side).add(e.price_ticks, e.volume);
-        return {};
+        const auto [it, inserted] =
+            orders_.try_emplace(e.order_no, LiveOrder{e.side, e.price_ticks, e.volume});
+        if (!inserted) return {Outcome::Reject, kDuplicateOrder};
+        if (e.price_ticks > 0) {
+            try {
+                if (!levels(e.side).add(e.price_ticks, e.volume)) {
+                    orders_.erase(it);
+                    return {Outcome::Reject, kLevelVolumeOverflow};
+                }
+            } catch (...) {
+                // Preserve both indexes if a price level could not be allocated.
+                orders_.erase(it);
+                throw;
+            }
+        }
+        return {Outcome::Pass, kNone, e.volume};
     }
 
     const auto it = orders_.find(e.order_no);
     if (it == orders_.end()) return {Outcome::Quarantine, kUnknownOrder};
 
     LiveOrder& order = it->second;
+    if (e.side != order.side || e.price_ticks != order.price_ticks) {
+        return {Outcome::Quarantine, kOrderMismatch};
+    }
     RuleResult result;
     std::int64_t volume = e.volume;
     if (volume > order.remaining) {
         result = {Outcome::Repair, e.action == Action::Fill ? kOverfill : kVolumeClamped};
         volume = order.remaining;
+    } else if (e.action == Action::Cancel && volume < order.remaining) {
+        // ACTION=0 ends this order; VOLUME reports the cancelled visible residual.
+        result = {Outcome::Repair, kCancelResidualMismatch};
+        volume = order.remaining;
     }
 
-    levels(order.side).remove(order.price_ticks, volume);
+    if (order.price_ticks > 0) levels(order.side).remove(order.price_ticks, volume);
     order.remaining -= volume;
     if (order.remaining == 0) orders_.erase(it);
+    result.applied_volume = volume;
     return result;
 }
 

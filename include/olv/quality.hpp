@@ -2,8 +2,10 @@
 /// @brief Rule outcomes and per-event quality flags.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace olv {
 
@@ -25,12 +27,32 @@ enum QualityFlag : std::uint32_t {
     kDuplicateOrder = 1u << 3,  ///< Add for an order number that is already live.
     kInvalidVolume = 1u << 4,   ///< Volume <= 0.
     kVolumeClamped = 1u << 5,   ///< Cancel volume exceeded remaining and was clamped.
+    kLevelVolumeOverflow = 1u << 6,  ///< The aggregate at this price would exceed int64.
+    kInvalidOrderFields = 1u << 7,   ///< Invalid order number, price, side or action.
+    kOrderMismatch = 1u << 8,        ///< A cancel/fill disagrees with the live price or side.
+    kCancelResidualMismatch = 1u << 9,  ///< Cancel understates the remaining visible order.
 };
+
+/// Stable names of output flags, in ascending bit order.
+inline constexpr std::array<std::pair<QualityFlag, std::string_view>, 10> kQualityFlags{{
+    {kCrossedBook, "crossed_book"},
+    {kOverfill, "overfill"},
+    {kUnknownOrder, "unknown_order"},
+    {kDuplicateOrder, "duplicate_order"},
+    {kInvalidVolume, "invalid_volume"},
+    {kVolumeClamped, "volume_clamped"},
+    {kLevelVolumeOverflow, "level_volume_overflow"},
+    {kInvalidOrderFields, "invalid_order_fields"},
+    {kOrderMismatch, "order_mismatch"},
+    {kCancelResidualMismatch, "cancel_residual_mismatch"},
+}};
 
 /// Outcome plus accumulated flags for one event.
 struct RuleResult {
     Outcome outcome = Outcome::Pass;
     std::uint32_t flags = kNone;
+    /// Quantity added, cancelled or filled; zero for events that were not applied.
+    std::int64_t applied_volume = 0;
 };
 
 /// Human-readable outcome name.

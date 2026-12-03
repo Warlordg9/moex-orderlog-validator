@@ -33,13 +33,17 @@ struct BookStats {
 /// Rules applied to each event:
 /// - volume <= 0 -> Reject (kInvalidVolume)
 /// - add of a live order number -> Reject (kDuplicateOrder)
+/// - add at price zero -> track a market order without publishing a quote
+/// - level volume outside int64 -> Reject (kLevelVolumeOverflow)
 /// - cancel/fill of an unknown order -> Quarantine (kUnknownOrder)
+/// - cancel/fill with conflicting side or order price -> Quarantine (kOrderMismatch)
 /// - fill larger than remaining -> Repair: clamp to remaining (kOverfill)
 /// - cancel larger than remaining -> Repair: clamp to remaining (kVolumeClamped)
+/// - cancel smaller than remaining -> Repair: remove the full residual (kCancelResidualMismatch)
 /// - book crossed after the event -> flag kCrossedBook (outcome unchanged)
 class OrderBook {
 public:
-    /// Applies one event and returns its outcome and flags.
+    /// Applies one event and returns its outcome, flags and applied quantity.
     RuleResult apply(const Event& e);
 
     std::optional<Level> best_bid() const { return bids_.best(); }

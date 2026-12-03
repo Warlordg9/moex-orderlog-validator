@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(moex_orderlog_validator VERSION 0.1.0 LANGUAGES CXX)
+project(moex_orderlog_validator VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,8 +23,10 @@ target_include_directories(olv_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(olv_core PRIVATE -Wall -Wextra -Wpedantic)
 
 # ---- CLI ----
-add_executable(olv app/main.cpp)
+add_executable(olv app/main.cpp app/report.cpp app/boundaries.cpp)
 target_link_libraries(olv PRIVATE olv_core)
+target_compile_options(olv PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS olv RUNTIME DESTINATION bin)
 
 include(FetchContent)
 
