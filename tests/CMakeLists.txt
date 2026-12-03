@@ -8,3 +8,8 @@ target_compile_definitions(olv_tests PRIVATE OLV_TEST_DATA_DIR="${CMAKE_CURRENT_
 
 include(GoogleTest)
 gtest_discover_tests(olv_tests)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME CLI.ReportContract
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.py"
+            ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:olv> "${CMAKE_CURRENT_SOURCE_DIR}/data")

@@ -1,101 +1,58 @@
 # MOEX OrderLog Validator
 
-[![CI](https://github.com/Warlordg9/moex-orderlog-validator/actions/workflows/ci.yml/badge.svg)](https://github.com/Warlordg9/moex-orderlog-validator/actions/workflows/ci.yml)
-[![Docs](https://github.com/Warlordg9/moex-orderlog-validator/actions/workflows/docs.yml/badge.svg)](https://warlordg9.github.io/moex-orderlog-validator/)
+Консольная программа на C++20 восстанавливает видимый лимитный стакан акций из архивного Full Orders Log типа A. Для каждой строки можно проследить судьбу заявки, сравнить исходный и применённый объёмы и увидеть лучшие котировки сразу после события. Обработка выполняется локально за один проход. Биржа нужна только для получения данных или повторной онлайн-сверки.
 
-**Документация (Doxygen):** https://warlordg9.github.io/moex-orderlog-validator/
+## Запуск за минуту
 
-Валидатор и нормализатор полного журнала заявок (OrderLog) Московской биржи. Программа
-восстанавливает стакан по событиям отдельных заявок и ищет в данных аномалии: пересечения
-стакана, переисполнения, ссылки на неизвестные заявки, дубликаты и некорректные цены.
+Нужны CMake 3.20+, компилятор C++20 и Python 3.9+ для сквозного теста. При первой сборке с тестами и бенчмарками CMake скачает зафиксированные версии GoogleTest и Google Benchmark. Собрать только CLI без сети можно с параметрами `-DOLV_BUILD_TESTS=OFF -DOLV_BUILD_BENCH=OFF`.
 
-Ядро детерминировано и работает только с файлами: скачивание данных из MOEX ISS вынесено
-за пределы C++-ядра, поэтому сборка и тесты в CI не зависят от сети и биржи.
-
-## Что делает программа
-
-1. **Нормализация.** Цена переводится в целое число шагов цены (`int64`, без плавающей
-   точки), время `HHMMSSmmm` / `HHMMSSuuuuuu` в наносекунды от полуночи.
-2. **Движок стакана.** События `add / cancel / fill` превращаются в агрегированный стакан
-   по уровням цен с лучшими bid/ask.
-3. **Каталог правил с четырьмя исходами.** Каждое событие получает исход
-   `pass / repair / quarantine / reject` и битовую маску флагов качества. Ничего не
-   удаляется молча.
-
-| Правило | Исход | Флаг |
-|---|---|---|
-| объём <= 0 | reject | `kInvalidVolume` |
-| повторное добавление живой заявки | reject | `kDuplicateOrder` |
-| отмена или сделка по неизвестной заявке | quarantine | `kUnknownOrder` |
-| сделка больше остатка заявки | repair (обрезка до остатка) | `kOverfill` |
-| отмена больше остатка заявки | repair (обрезка до остатка) | `kVolumeClamped` |
-| после события bid >= ask | исход не меняется | `kCrossedBook` |
-
-Строки CSV с неразбираемыми полями или ценой вне сетки шага не теряются: их номера
-возвращаются в `ParseResult::rejected_lines`.
-
-## Структура
-
-```
-include/olv/   публичные заголовки (types, quality, normalize, price_levels, order_book, orderlog_csv)
-src/           реализация ядра (библиотека olv_core)
-app/           CLI olv
-tests/         unit-тесты GoogleTest + tests/data/sample_orderlog.csv (синтетический оракул)
-bench/         бенчмарки Google Benchmark
-docs/adr/      архитектурные решения (ADR)
-.github/       CI (сборка, тесты, бенчмарк) и публикация документации на GitHub Pages
-```
-
-## Сборка и запуск
-
-Нужны CMake >= 3.20 и компилятор с поддержкой C++20 (GCC 11+, Clang 14+).
-GoogleTest и Google Benchmark скачиваются автоматически через `FetchContent`.
-
-```bash
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-
-# тесты
+cmake --build build --parallel
 ctest --test-dir build --output-on-failure
+./build/olv tests/data/sample_orderlog.csv --instruments tests/data/sample_instruments.csv --out runs/demo
+```
 
-# бенчмарк
-./build/bench/olv_bench
+Команда печатает сводку и создаёт три файла в новом каталоге `runs/demo`:
 
-# CLI: файл OrderLog и шаг цены
+| Файл | Как читать |
+|---|---|
+| `events.csv` | Одна запись на строку данных. Поля включают физическую строку, биржевой номер, результат, флаги, исходный и применённый объёмы. При ошибке разбора сохраняются причина и содержимое строки. |
+| `best_quotes.csv` | Стакан после каждого разобранного события данного тикера. Пустая цена означает, что на соответствующей стороне нет видимой лимитной заявки. Цены выражены в шагах, объёмы — в единицах справочника. |
+| `quality_report.json` | Версия правил, источник, справочник, баланс строк и счётчики по инструментам и причинам. |
+
+В примере разобраны 10 событий, одна строка GAZP отклонена при чтении. Найдите `no=6` в events.csv. Для исполнения по SBER заявлено 12 единиц при остатке 10. Видны `repair`, `overfill` и применённый объём 10. В best_quotes.csv у той же строки исчезает лучшая покупка. По SBER итог равен 6 pass, 1 repair, 1 quarantine и 1 reject.
+
+## Вход и режимы
+
+Один запуск соответствует одной торговой дате и одному режиму торгов. Справочник задаёт точный шаг и единицы по тикеру. Для старого однородного файла поддерживается общий шаг цены (по умолчанию 0.01). Поток через stdin обозначается дефисом. Каталог для отчёта должен быть новым; следующий запуск можно записать под другим именем. Параметр `--source-id` задаёт одинаковое логическое имя источника для файла и stdin.
+
+```sh
 ./build/olv tests/data/sample_orderlog.csv 0.01
+cat tests/data/sample_orderlog.csv | ./build/olv - --step 0.01 --source-id fixture --out runs/pipe
 ```
 
-Формат входного CSV: `NO,SECCODE,BUYSELL,TIME,ORDERNO,ACTION,PRICE,VOLUME,TRADENO,TRADEPRICE`,
-где `ACTION`: 0 означает отмену, 1 добавление, 2 сделку.
+Если источник **подтверждает** границы групп событий по инструменту, добавьте `--boundaries ends.csv --out runs/confirmed`. Формат sidecar-файла — `SECCODE,END_NO` с возрастающими номерами последних записей. Результат включает отдельный transaction_ends.csv. Обычный журнал не содержит такого идентификатора; совпадающие времена сохраняют исходный порядок.
 
-Пример вывода:
+## Сверка на данных биржи
 
+Выбран SBER, TQBR, 1 сентября 2014 года. Скрипт извлекает нужный день из архивного образца MOEX и проверяет SHA-256. Для распаковки требуется bsdtar с поддержкой RAR. Исходный RAR и крупные выгрузки остаются в локальных каталогах.
+
+```sh
+python3 scripts/prepare_reference_day.py data/raw
+./build/olv data/raw/SBER-2014-09-01.csv --instruments docs/data/instruments.csv --source-id SBER-TQBR-2014-09-01 --out runs/sber
+python3 scripts/verify_reference_day.py data/raw/SBER-2014-09-01.csv runs/sber
 ```
-parsed events: 10, unparsable lines: 1
 
-SECCODE       events    pass  repair  quarantine  reject  crossed  overfills
-GAZP               1       1       0           0       0        0          0
-SBER               9       6       1           1       1        2          1
-```
+На 2 511 217 событиях исходного файла получены 81 357 уникальных сделок и объём 163 677 320 акций. Для 520 минут OHLC, объём и оборот совпали с минутными свечами ISS. По дневному итогу ISS разница составляет 153 сделки и 751 970 акций. Отдельная реализация на Python воспроизвела все 2 511 217 снимков лучших цен и объёмов из того же журнала. Биржевое сравнение со свечами относится к сделкам. Подробности и точные источники — в [разборе дня](docs/data/README.md) и [манифесте](docs/data/reference.json).
 
-## CI/CD
+## Как устроен проект
 
-- `.github/workflows/ci.yml` запускается на каждый push и pull request: сборка через CMake,
-  unit-тесты через `ctest`, бенчмарк (результат в журнале и в Job Summary), прогон CLI.
-- `.github/workflows/docs.yml` запускается на каждый push в `main`: Doxygen собирает
-  документацию, она публикуется на GitHub Pages.
+- [Требования, тесты и сценарий защиты](docs/requirements.md)
+- [Архитектура и контракт файлов](docs/design.md)
+- [Проверка переносимости и контрольные суммы](docs/portability.md)
+- [Замеры дерева и вектора](docs/adr/0001-price-level-storage.md) и [пять сквозных прогонов CLI](docs/performance/sber-macos.json)
+- [Общая сборка и тесты в GitHub Actions](https://github.com/Warlordg9/moex-orderlog-validator/actions/workflows/ci.yml)
+- [Документация публичного C++ API](https://warlordg9.github.io/moex-orderlog-validator/)
 
-## Roadmap
-
-- Группировка событий в атомарные транзакции; пересечения стакана внутри одной транзакции
-  перестанут считаться аномалией.
-- Скрипт загрузки из MOEX ISS (сделки, свечи, справочник шага цены и лота) и сверка:
-  доля сделок ISS, найденных по `TRADENO`, сверка объёма и OHLC по каждому тикеру.
-- Время в наносекундах UTC с учётом торговой даты, тикер в числовой id.
-- Выходы для агентов: чистые события с маской флагов, срезы стакана, бары по времени,
-  объёму и обороту, `quality_report.json` и data contract.
-- Эталонный тест на реальном дне: ровно 79 пересечений и 1 492 переисполнения.
-- Хранение стакана массивом по шагам цены как третий вариант в ADR 0001.
-
-Вне scope: real-time FAST/multicast и Arrow/Parquet. Для начала достаточно CSV и простого
-бинарного формата; агенты прочитают его через DuckDB.
+Исходники библиотеки находятся в src/ и include/olv/, утилита и запись результатов — в app/, тесты и синтетические данные — в tests/. Валидация архива и независимая сверка написаны на Python со стандартной библиотекой.

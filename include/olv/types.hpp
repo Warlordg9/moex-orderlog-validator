@@ -22,7 +22,7 @@ struct Event {
     std::int64_t order_no = 0;           ///< ORDERNO.
     Action action = Action::Add;         ///< ACTION.
     std::int64_t price_ticks = 0;        ///< PRICE / price_step.
-    std::int64_t volume = 0;             ///< VOLUME in lots.
+    std::int64_t volume = 0;             ///< VOLUME in the instrument dictionary's source unit.
     std::int64_t trade_no = 0;           ///< TRADENO, 0 if absent.
     std::int64_t trade_price_ticks = 0;  ///< TRADEPRICE / price_step, 0 if absent.
 };

@@ -1,16 +1,22 @@
 #include "olv/price_levels.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace olv {
 
 // ---- MapLevels ----
 
-void MapLevels::add(std::int64_t price_ticks, std::int64_t volume) {
-    levels_[price_ticks] += volume;
+bool MapLevels::add(std::int64_t price_ticks, std::int64_t volume) {
+    if (price_ticks <= 0 || volume <= 0) return false;
+    auto& total = levels_[price_ticks];
+    if (total > std::numeric_limits<std::int64_t>::max() - volume) return false;
+    total += volume;
+    return true;
 }
 
 void MapLevels::remove(std::int64_t price_ticks, std::int64_t volume) {
+    if (volume <= 0) return;
     const auto it = levels_.find(price_ticks);
     if (it == levels_.end()) return;
     it->second -= volume;
@@ -39,16 +45,20 @@ std::vector<Level>::iterator VectorLevels::find_slot(std::int64_t price_ticks) {
                             [](const Level& l, std::int64_t p) { return l.price_ticks > p; });
 }
 
-void VectorLevels::add(std::int64_t price_ticks, std::int64_t volume) {
+bool VectorLevels::add(std::int64_t price_ticks, std::int64_t volume) {
+    if (price_ticks <= 0 || volume <= 0) return false;
     const auto it = find_slot(price_ticks);
     if (it != levels_.end() && it->price_ticks == price_ticks) {
+        if (it->volume > std::numeric_limits<std::int64_t>::max() - volume) return false;
         it->volume += volume;
     } else {
         levels_.insert(it, Level{price_ticks, volume});
     }
+    return true;
 }
 
 void VectorLevels::remove(std::int64_t price_ticks, std::int64_t volume) {
+    if (volume <= 0) return;
     const auto it = find_slot(price_ticks);
     if (it == levels_.end() || it->price_ticks != price_ticks) return;
     it->volume -= volume;

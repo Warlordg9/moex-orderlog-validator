@@ -45,3 +45,15 @@ TEST(TimeToNs, RejectsBadInput) {
     EXPECT_FALSE(time_to_ns("1000"));
     EXPECT_FALSE(time_to_ns("10:00:00"));
 }
+
+TEST(ParseFixed, ChecksTheInt64BoundaryAtTheActualFraction) {
+    EXPECT_EQ(parse_fixed("92233720368.54775807"), INT64_MAX);
+    EXPECT_FALSE(parse_fixed("92233720368.54775808"));
+    EXPECT_FALSE(parse_fixed("92233720369"));
+    EXPECT_FALSE(parse_fixed("99999999999999999999999999999999999"));
+}
+
+TEST(TimeToNs, AcceptsShortMicrosecondTimeInOfficialSingleDigitHourForm) {
+    EXPECT_EQ(time_to_ns("70007846089"), 25'207'846'089'000LL);
+    EXPECT_EQ(time_to_ns("070007846089"), time_to_ns("70007846089"));
+}

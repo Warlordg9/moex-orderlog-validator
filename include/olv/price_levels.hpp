@@ -27,9 +27,10 @@ class MapLevels {
 public:
     explicit MapLevels(Side side) : side_(side) {}
 
-    /// Adds volume at a price, creating the level if needed.
-    void add(std::int64_t price_ticks, std::int64_t volume);
-    /// Removes volume at a price; the level disappears when it reaches zero.
+    /// Adds positive volume at a positive limit price, creating the level if needed.
+    /// Returns false without mutation on invalid input or aggregate volume overflow.
+    bool add(std::int64_t price_ticks, std::int64_t volume);
+    /// Removes positive volume at a price, erasing a depleted level.
     void remove(std::int64_t price_ticks, std::int64_t volume);
     /// Best level: highest bid or lowest ask.
     std::optional<Level> best() const;
@@ -50,7 +51,7 @@ public:
     explicit VectorLevels(Side side) : side_(side) {}
 
     /// @copydoc MapLevels::add
-    void add(std::int64_t price_ticks, std::int64_t volume);
+    bool add(std::int64_t price_ticks, std::int64_t volume);
     /// @copydoc MapLevels::remove
     void remove(std::int64_t price_ticks, std::int64_t volume);
     /// @copydoc MapLevels::best
